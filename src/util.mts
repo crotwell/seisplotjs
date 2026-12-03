@@ -325,6 +325,15 @@ export function stringify(value: unknown): string {
     return "undefined";
   } else if (typeof value === "function") {
     return "function " + value.name;
+  } else if (Array.isArray(value)) {
+    let s = "[";
+    for (let index = 0; index < value.length && index < 3; index++) {
+      s = `${s}, ${value[index]}`;
+    }
+    if (value.length >3) {
+      s = `${s}, ...${value.length}`;
+    }
+    return `${s} ]`;
   } else if (typeof value === "object") {
     if (value) {
       if (DateTime.isDateTime(value)) {
@@ -806,7 +815,7 @@ export function getFetch(): (
   if (default_fetch != null) {
     return default_fetch;
   } else if (window != null) {
-    return window.fetch;
+    return (url, init) => { return window.fetch(url, init);};
   } else if (global != null) {
     return global.fetch;
   } else {
@@ -838,9 +847,6 @@ export function doFetchWithTimeout(
 
   if (!fetcher) {
     fetcher = getFetch();
-  }
-  if (!fetcher) {
-    fetcher = window.fetch;
   }
   let internalFetchInit = isDef(fetchInit) ? fetchInit : defaultFetchInitObj();
   internalFetchInit = cloneFetchInitObj(internalFetchInit);

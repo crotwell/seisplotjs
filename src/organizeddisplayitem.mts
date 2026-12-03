@@ -3,12 +3,11 @@ import {groupComponentOfMotion} from "./grouping.mjs";
 import * as spectraplot from "./spectraplot.mjs";
 import { ParticleMotion, createParticleMotionConfig } from "./particlemotion.mjs";
 import { Seismograph } from "./seismograph.mjs";
-import {AMPLITUDE_MODE} from "./scale.mjs";
 import { Spectrogram } from "./spectrogram.mjs";
 import * as querystringify from "querystringify";
 import { sort, SORT_ALPHABETICAL } from "./sorting.mjs";
 import { SeisPlotElement } from "./spelement.mjs";
-import { SeismogramDisplayData, findMinMax } from "./seismogram.mjs";
+import { SeismogramDisplayData } from "./seismogram.mjs";
 import { SeismographConfig } from "./seismographconfig.mjs";
 import { QuakeStationTable } from "./infotable.mjs";
 import {

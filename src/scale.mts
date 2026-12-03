@@ -87,7 +87,6 @@ export class AmplitudeScalable {
     if (minMax) {
       this.minMax = minMax;
     } else {
-      console.warn(`AmplitudeScalable minmax missing`)
       this.minMax = new MinMaxable(0, 0);
     }
   }
@@ -149,7 +148,9 @@ export class LinkedAmplitudeScale {
     this._halfWidth = 0;
     this._graphSet = new Set();
     this._recalcTimeoutID = null;
-    this.linkAll(glist);
+    this.linkAll(glist).catch((m) => {
+      util.warn(`problem recalc linkAll: ${m}`);
+    });
   }
 
   get halfWidth(): number {
@@ -204,7 +205,9 @@ export class LinkedAmplitudeScale {
    * @param   graph AmplitudeScalable to link
    */
   link(graph: AmplitudeScalable | { amp_scalable: AmplitudeScalable }) {
-    this.linkAll([graph]);
+    this.linkAll([graph]).catch((m) => {
+      util.warn(`problem recalc linkAll: ${m}`);
+    });
   }
 
   /**
@@ -269,7 +272,8 @@ export class IndividualAmplitudeScale extends LinkedAmplitudeScale {
   constructor(graphList?: Array<AmplitudeScalable>) {
     super(graphList);
   }
-  notifyGraph(ampScalable: AmplitudeScalable, middle: number, halfWidth: number) {
+  notifyGraph(ampScalable: AmplitudeScalable, _middle: number, _halfWidth: number) {
+    // ignore passed in middle and halfWidth, us our values
     ampScalable.notifyAmplitudeChange(ampScalable.middle, ampScalable.halfWidth);
   }
 }

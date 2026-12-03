@@ -16,6 +16,7 @@ import {
   mightBeXml,
   dataViewToString,
   XML_MIME,
+  stringify,
 } from "./util.mjs";
 import { Complex } from "./oregondsputil.mjs";
 import {
@@ -1703,7 +1704,7 @@ export function uniqueNetworks(channelList: Iterable<Channel|Station>): Array<Ne
       } else if (c instanceof Channel) {
         out.add(c.station.network);
       } else {
-        throw new Error(`unknown type for uniqueNetworks: ${c}`);
+        throw new Error(`unknown type for uniqueNetworks: ${stringify(c)}`);
       }
     }
   }

@@ -13,6 +13,7 @@ import {
   isNonEmptyStringArg,
   toError,
   UTC_OPTIONS,
+  warn,
 } from "./util.mjs";
 import * as miniseed from "./miniseed.mjs";
 import * as mseed3 from "./mseed3.mjs";
@@ -133,7 +134,7 @@ export class DataLinkConnection {
     this._mode = MODE.Query;
     this.packetHandler = packetHandler;
     this.errorHandler = errorHandler;
-    this.logCommandFn = (msg: string) => {};
+    this.logCommandFn = (_msg: string) => {};
     this.closeHandler = null;
     this.serverId = null;
     // meant to be processId, so use 1 <= num <= 2^15 to be safe
@@ -161,7 +162,7 @@ export class DataLinkConnection {
    */
   connect(): Promise<string> {
     if (this.webSocket) {
-      this.webSocket.onclose = (closeEvent) => {
+      this.webSocket.onclose = (_closeEvent) => {
         //ignore closeEvent from previous websocket on reconnect
         };
       this.webSocket.close();
@@ -198,7 +199,7 @@ export class DataLinkConnection {
     }).then((datalink: unknown) => {
         return (datalink as DataLinkConnection).sendId();
     }).catch( e => {
-      console.error(e);
+      warn(e);
       if (this.webSocket && (!this.webSocket?.protocol || this.webSocket.protocol.length === 0)) {
         throw new Error(`fail to create websocket, possible due to subprotocol: sent subprotocol=${this.subprotocol} received empty`);
       }

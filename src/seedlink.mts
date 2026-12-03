@@ -161,7 +161,7 @@ export class SeedlinkConnection {
       return sl3 as SeedlinkConnection;
     }).catch( e => {
       if (!this.webSocket?.protocol || this.webSocket.protocol.length === 0) {
-        throw new Error(`fail to create websocket, possible due to subprotocol: sent subprotocol=${this.subprotocol} received empty`);
+        throw new Error(`fail to create websocket, possible due to subprotocol: sent subprotocol=${stringify(this.subprotocol)} received empty`);
       }
       throw e;
     });

@@ -51,11 +51,6 @@ import type { Selection } from "d3-selection";
 import {PanZoomer} from "./scale.mjs";
 import {
   SeismogramDisplayData,
-  calcMinMax,
-  findMaxDuration,
-  findMinMax,
-  findMinMaxOverTimeRange,
-  findMinMaxOverRelativeTimeRange,
   Seismogram,
   COUNT_UNIT,
 } from "./seismogram.mjs";
@@ -602,24 +597,23 @@ export class Seismograph extends ScalableGraph {
       );
     }
     // Set resolution scaling to true
-    const timeScalePromiseList = Promise.all(
-      this._seisDataList.map((sdd) => this.timeScaleForSeisDisplayData(sdd, true)));
-    const ampScalePromiseList = Promise.all(
-      this._seisDataList.map((sdd) => this.ampScaleForSeisDisplayData(sdd)));
-    Promise.all([timeScalePromiseList, ampScalePromiseList]).then( ([timeScaleList, ampScaleList]) => {
-      drawAllOnCanvas(
-        canvas,
-        this._seisDataList,
-        timeScaleList,
-        ampScaleList,
-        this._seisDataList.map((_sdd, ti) =>
-          this.seismographConfig.getColorForIndex(ti),
-        ),
-        this.seismographConfig.lineWidth * this.seismographConfig.resolutionScale,
-        this.seismographConfig.connectSegments,
-        this.minmax_sample_pixels,
-      );
-    }).catch(err => console.warn("problem drawing", err));
+    const timeScaleList =
+      this._seisDataList.map((sdd) => this.timeScaleForSeisDisplayData(sdd, true));
+    const ampScaleList =
+      this._seisDataList.map((sdd) => this.ampScaleForSeisDisplayData(sdd));
+
+    drawAllOnCanvas(
+      canvas,
+      this._seisDataList,
+      timeScaleList,
+      ampScaleList,
+      this._seisDataList.map((_sdd, ti) =>
+        this.seismographConfig.getColorForIndex(ti),
+      ),
+      this.seismographConfig.lineWidth * this.seismographConfig.resolutionScale,
+      this.seismographConfig.connectSegments,
+      this.minmax_sample_pixels,
+    );
   }
 
   calcScaleAndZoom(): void {
@@ -646,7 +640,7 @@ export class Seismograph extends ScalableGraph {
   ampScaleForSeisDisplayData(
     sdd: SeismogramDisplayData,
   ): ScaleLinear<number, number, never> {
-    const ampRange = this.ampRangeForSeisDisplayData(sdd)
+    const ampRange = this.ampRangeForSeisDisplayData(sdd);
     const ampScale = this.__initAmpScale([this.height-1,1], true);  // Set resolution scaling to true
     ampScale.domain(ampRange.asArray());
     return ampScale;
@@ -888,11 +882,12 @@ export class Seismograph extends ScalableGraph {
       this.g.select("g.allseismograms").selectAll("g.seismogram").remove();
 
       if (this.seismographConfig.windowAmp) {
-        this.recheckAmpScaleDomain().then( () => {this.redoDisplayYScale();this.drawSeismograms();});
+        this.recheckAmpScaleDomain()
+          .then( () => {this.redoDisplayYScale();this.drawSeismograms();})
+          .catch( e => util.warn(`problem in redrawWithXScale: ${e}`));
       }
 
       this.drawSeismograms();
-      const height = this.height;
       this.g
         .select("g.allmarkers")
         .selectAll("g.marker")
@@ -1334,7 +1329,7 @@ export class Seismograph extends ScalableGraph {
           this.redraw();
         }
       }
-    });
+    }).catch( e => util.warn(`problem in seisDataUpdated: ${e}`));
   }
 
   /**
@@ -1375,7 +1370,9 @@ export class Seismograph extends ScalableGraph {
       });
 
       if (this._seisDataList.length > 0) {
-        this.recheckAmpScaleDomain().then( () => {this.redoDisplayYScale();this.drawSeismograms();});
+        this.recheckAmpScaleDomain()
+          .then( () => {this.redoDisplayYScale();this.drawSeismograms();})
+          .catch( e => util.warn(`problem trim to range: ${e}`));
       }
     }
   }

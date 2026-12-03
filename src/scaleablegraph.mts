@@ -50,7 +50,8 @@ export class ScalableGraph extends SeisPlotElement {
     if (this.seismographConfig.linkedAmplitudeScale) {
       this.seismographConfig.linkedAmplitudeScale.link(this.amp_scalable);
     }
-    this.recheckAmpScaleDomain();
+    this.recheckAmpScaleDomain()
+      .catch( e => warn(`problem with recheckAmpScaleDomain in ScalableGraph: ${e}`));
   }
 
 
@@ -143,8 +144,7 @@ export class ScalableGraph extends SeisPlotElement {
         return this.seismographConfig.linkedAmplitudeScale
           .recalculate() // sets yScale.domain
           .catch((m) => {
-            // eslint-disable-next-line no-console
-            console.warn(`problem recalc amp scale: ${m}`);
+            warn(`problem recalc amp scale: ${m}`);
           }).then(() => {return this.amp_scalable;});
       }
     }
@@ -195,7 +195,8 @@ export class ScalableGraph extends SeisPlotElement {
           this.amp_scalable.drawHalfWidth = minMax.halfWidth;
           this.amp_scalable.minMax = minMax;
           if (this.seismographConfig.linkedAmplitudeScale) {
-            this.seismographConfig.linkedAmplitudeScale.recalculate();
+            this.seismographConfig.linkedAmplitudeScale.recalculate()
+              .catch((e) => warn(e));
           }
         }
         const drawHalfWidth = this.amp_scalable.drawHalfWidth;
@@ -356,8 +357,9 @@ export class SeismographTimeScalable extends TimeScalable {
       // something changed, maybe recalc amp and redraw
       if (isDef(this.graph) && this.graph.isConnected) {
         window.requestAnimationFrame(() => {
-          this.graph.recheckAmpScaleDomain();
-          this.graph.redraw();
+          this.graph.recheckAmpScaleDomain()
+            .then( ()=> {this.graph.redraw();})
+            .catch((e) => warn(e));
         });
       }
     }

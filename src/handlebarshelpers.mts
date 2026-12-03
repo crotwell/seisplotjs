@@ -18,7 +18,6 @@ export function registerHelpers() {
       ySddDataList: Array<SeismogramDisplayData>,
       index: number,
     ): string {
-      let out;
       const xcurr = xSddDataList[index];
       const ycurr = ySddDataList[index];
 

@@ -20,7 +20,6 @@ import { NslcId } from "./fdsnsourceid.mjs";
 import { DataSelectQuery } from "./fdsndataselect.mjs";
 import { SeismogramDisplayData } from "./seismogram.mjs";
 import {
-  AUTHORIZATION_HEADER,
   TEXT_MIME,
   makeParam,
   doFetchWithTimeout,

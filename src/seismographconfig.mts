@@ -13,7 +13,7 @@ import {
 import { DEFAULT_GRID_LINE_COLOR } from "./seismographutil.mjs";
 import { SeismogramDisplayData, Seismogram } from "./seismogram.mjs";
 import {
-  isDef, validStartTime, stringify, isStringArg, nameForTimeZone
+  isDef, validStartTime, stringify, isStringArg, nameForTimeZone, warn
  } from "./util.mjs";
 import { DateTime, Duration, Interval, Zone, FixedOffsetZone, IANAZone } from "luxon";
 import { format as d3format } from "d3-format";
@@ -347,7 +347,8 @@ export class SeismographConfig {
       throw new Error("amp scale must be defined setting linked");
     }
     if (this._linkedAmplitudeScale) {
-      ts.linkAll(this._linkedAmplitudeScale.graphList);
+      ts.linkAll(this._linkedAmplitudeScale.graphList)
+        .catch( e => warn(`problem in linkedAmplitudeScale: ${e}`));
     }
     this._linkedAmplitudeScale = ts;
     this._fixedAmplitudeScale = null;

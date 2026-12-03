@@ -6,7 +6,6 @@
 //import * as d3 from "d3";
 import { select as d3select } from "d3-selection";
 import "d3-transition";
-import { scaleLinear as d3scaleLinear } from "d3-scale";
 import { Interval } from "luxon";
 import { SeismographConfig, numberFormatWrapper } from "./seismographconfig.mjs";
 import { ScalableGraph } from "./scaleablegraph.mjs";
@@ -337,7 +336,7 @@ export class ParticleMotion extends ScalableGraph {
       lineG.classList.add("orient" + xOrientCode + "_" + yOrientCode);
       xSegments = this.xSeisData[i].segments;
       ySegments = this.ySeisData[i].segments;
-      let timeRange = this.displayTimeRangeForSeisDisplayData(this.xSeisData[i]);
+      const timeRange = this.displayTimeRangeForSeisDisplayData(this.xSeisData[i]);
       if (timeRange != null) {
         const xAmpScale = this.xAmpScaleForSeisDisplayData(this.xSeisData[i]);
         const yAmpScale = this.ampScaleForSeisDisplayData(this.ySeisData[i]);
@@ -392,7 +391,7 @@ export class ParticleMotion extends ScalableGraph {
   ampScaleForSeisDisplayData(
     sdd: SeismogramDisplayData,
   ): ScaleLinear<number, number, never> {
-    const ampRange = this.ampRangeForSeisDisplayData(sdd)
+    const ampRange = this.ampRangeForSeisDisplayData(sdd);
     const ampScale = this.__initAmpScale([this.height-1,1], false);  // Set resolution scaling to true
     ampScale.domain(ampRange.asArray());
     return ampScale;
@@ -401,7 +400,7 @@ export class ParticleMotion extends ScalableGraph {
   xAmpScaleForSeisDisplayData(
     sdd: SeismogramDisplayData,
   ): ScaleLinear<number, number, never> {
-    const ampRange = this.ampRangeForSeisDisplayData(sdd)
+    const ampRange = this.ampRangeForSeisDisplayData(sdd);
     const ampScale = this.__initAmpScale([1, this.width-1], false);  // Set resolution scaling to true
     ampScale.domain(ampRange.asArray());
     return ampScale;

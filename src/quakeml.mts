@@ -216,7 +216,7 @@ export class Quake extends BaseElement {
         allOrigins.push(Origin.createFromXml(originEl, allPicks));
       } catch (err) {
         const pubId = originEl.getAttribute("publicID");
-        console.warn(`Parse error for origin, skipping. Id: ${pubId}  ${err}`);
+        warn(`Parse error for origin, skipping. Id: ${pubId}  ${stringify(err)}`);
       }
     }
 
@@ -1795,7 +1795,7 @@ export class MomentTensor extends BaseElement {
     );
     let derivedOrigin;
     if (!isNonEmptyStringArg(derivedOriginID)) {
-      console.warn("momentTensor missing derivedOriginID");
+      warn("momentTensor missing derivedOriginID");
     } else {
       derivedOrigin = allOrigins.find(
         (o) => o.publicId === derivedOriginID,
@@ -1838,9 +1838,9 @@ export class MomentTensor extends BaseElement {
         out.scalarMoment = new Quantity<number>(scalMom);
       } else {
         // neither Quantity or number, warn
-        warn(`scalarMoment in momentTensor is invalid: ${_grabFirstEl(momentTensorQML, "scalarMoment")}`);
+        warn(`scalarMoment in momentTensor is invalid: ${scalMom}`);
       }
-      warn(`scalarMoment in momentTensor is invalid: ${_grabFirstEl(momentTensorQML, "scalarMoment")}`);
+      warn(`scalarMoment in momentTensor is invalid: ${scalMom}`);
     }
     out.tensor = _grabFirstElType(Tensor.createFromXml.bind(Tensor))(
       momentTensorQML,
