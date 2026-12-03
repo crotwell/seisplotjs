@@ -258,9 +258,10 @@ export function decodeSteim1(
   bias: number,
 ): Int32Array {
   // Decode Steim1 compression format from the provided byte array, which contains numSamples number
-  // of samples.  swapBytes is set to true if the value words are to be byte swapped.  bias represents
+  // of samples.  littleEndian is set to true if the value words are little endian.  bias represents
   // a previous value which acts as a starting constant for continuing differences integration.  At the
   // very start, bias is set to 0.
+  // Differences are integrated directly into the output array, frame by frame.
   if (dataView.byteLength % 64 !== 0) {
     throw new CodecException(
       "encoded data length is not multiple of 64 bytes (" +
@@ -269,40 +270,75 @@ export function decodeSteim1(
     );
   }
 
-  const buf = new ArrayBuffer(4 * numSamples);
-  const samples = new Int32Array(buf);
-  let tempSamples;
+  const samples = new Int32Array(numSamples);
   const numFrames = dataView.byteLength / 64;
   let current = 0;
-  let start;
-  let firstData;
+  let start = 0;
   let lastValue = 0;
-  let i, j;
+  let isFirstDiff = true;
+  let diff;
 
-  for (i = 0; i < numFrames; i++) {
-    tempSamples = extractSteim1Samples(dataView, i * 64, littleEndian); // returns only differences except for frame 0
-
-    firstData = 0; // d(0) is byte 0 by default
+  for (let i = 0; i < numFrames && current < numSamples; i++) {
+    const frameOffset = i * 64;
+    const nibbles = dataView.getInt32(frameOffset, littleEndian);
+    let firstWord = 1; // word 0 is the nibbles
 
     if (i === 0) {
-      // special case for first frame
-      lastValue = bias; // assign our X(-1)
-
-      // x0 and xn are in 1 and 2 spots
-      start = tempSamples[1]; // X(0) is byte 1 for frame 0
-
-      //  end = tempSamples[2];    // X(n) is byte 2 for frame 0
-      firstData = 3; // d(0) is byte 3 for frame 0
-
-      // if bias was zero, then we want the first sample to be X(0) constant
-      if (bias === 0) lastValue = start - tempSamples[3]; // X(-1) = X(0) - d(0)
+      // special case for first frame, X(0) is word 1, X(n) is word 2
+      start = dataView.getInt32(frameOffset + 4, littleEndian);
+      firstWord = 3;
     }
 
-    for (j = firstData; j < tempSamples.length && current < numSamples; j++) {
-      samples[current] = lastValue + tempSamples[j]; // X(n) = X(n-1) + d(n)
+    for (let w = firstWord; w < 16 && current < numSamples; w++) {
+      const wordOffset = frameOffset + w * 4;
+      switch ((nibbles >> (30 - w * 2)) & 0x03) {
+        case 0:
+          // header info, no differences
+          break;
 
-      lastValue = samples[current];
-      current++;
+        case 1:
+          // 4 one byte differences
+          for (let n = 0; n < 4 && current < numSamples; n++) {
+            diff = dataView.getInt8(wordOffset + n);
+            if (isFirstDiff) {
+              lastValue = bias; // assign our X(-1)
+              // if bias was zero, then we want the first sample to be X(0) constant
+              if (bias === 0) lastValue = start - diff; // X(-1) = X(0) - d(0)
+              isFirstDiff = false;
+            }
+            lastValue = (lastValue + diff) | 0; // X(n) = X(n-1) + d(n)
+            samples[current++] = lastValue;
+          }
+          break;
+
+        case 2:
+          // 2 two byte differences
+          for (let n = 0; n < 4 && current < numSamples; n += 2) {
+            diff = dataView.getInt16(wordOffset + n, littleEndian);
+            if (isFirstDiff) {
+              lastValue = bias; // assign our X(-1)
+              // if bias was zero, then we want the first sample to be X(0) constant
+              if (bias === 0) lastValue = start - diff; // X(-1) = X(0) - d(0)
+              isFirstDiff = false;
+            }
+            lastValue = (lastValue + diff) | 0; // X(n) = X(n-1) + d(n)
+            samples[current++] = lastValue;
+          }
+          break;
+
+        case 3:
+          // 1 four byte difference
+          diff = dataView.getInt32(wordOffset, littleEndian);
+          if (isFirstDiff) {
+            lastValue = bias; // assign our X(-1)
+            // if bias was zero, then we want the first sample to be X(0) constant
+            if (bias === 0) lastValue = start - diff; // X(-1) = X(0) - d(0)
+            isFirstDiff = false;
+          }
+          lastValue = (lastValue + diff) | 0; // X(n) = X(n-1) + d(n)
+          samples[current++] = lastValue;
+          break;
+      }
     }
   }
 
@@ -321,87 +357,6 @@ export function decodeSteim1(
   //    throw new SteimException("Last sample decompressed doesn't match value x(n) value in Steim1 record: "+samples[numSamples-1]+" !== "+end);
   //}
   return samples;
-}
-
-/**
- * Extracts differences from the next 64 byte frame of the given compressed
- * byte array (starting at offset) and returns those differences in an int
- * array.
- * An offset of 0 means that we are at the first frame, so include the header
- * bytes in the returned int array...else, do not include the header bytes
- * in the returned array.
- *
- * @param dataView byte array of compressed data differences
- * @param offset index to begin reading compressed bytes for decoding
- * @param littleEndian reverse the endian-ness of the compressed bytes being read
- * @returns integer array of difference (and constant) values
- */
-function extractSteim1Samples(
-  dataView: DataView,
-  offset: number,
-  littleEndian: boolean,
-): Array<number> {
-  /* get nibbles */
-  const nibbles = dataView.getInt32(offset, littleEndian);
-  let currNibble;
-  const temp = []; // 4 samples * 16 longwords, can't be more than 64
-
-  let currNum = 0;
-  let i, n;
-
-  for (i = 0; i < 16; i++) {
-    // i is the word number of the frame starting at 0
-    //currNibble = (nibbles >>> (30 - i*2 ) ) & 0x03; // count from top to bottom each nibble in W(0)
-    currNibble = (nibbles >> (30 - i * 2)) & 0x03; // count from top to bottom each nibble in W(0)
-
-    //System.err.print("c(" + i + ")" + currNibble + ",");  // DEBUG
-    // Rule appears to be:
-    // only check for byte-swap on actual value-atoms, so a 32-bit word in of itself
-    // is not swapped, but two 16-bit short *values* are or a single
-    // 32-bit int *value* is, if the flag is set to TRUE.  8-bit values
-    // are naturally not swapped.
-    // It would seem that the W(0) word is swap-checked, though, which is confusing...
-    // maybe it has to do with the reference to high-order bits for c(0)
-    switch (currNibble) {
-      case 0:
-        //System.out.println("0 means header info");
-        // only include header info if offset is 0
-        if (offset === 0) {
-          temp[currNum++] = dataView.getInt32(offset + i * 4, littleEndian);
-        }
-
-        break;
-
-      case 1:
-        //System.out.println("1 means 4 one byte differences");
-        for (n = 0; n < 4; n++) {
-          temp[currNum] = dataView.getInt8(offset + i * 4 + n);
-          currNum++;
-        }
-
-        break;
-
-      case 2:
-        //System.out.println("2 means 2 two byte differences");
-        for (n = 0; n < 4; n += 2) {
-          temp[currNum] = dataView.getInt16(offset + i * 4 + n, littleEndian);
-          currNum++;
-        }
-
-        break;
-
-      case 3:
-        //System.out.println("3 means 1 four byte difference");
-        temp[currNum++] = dataView.getInt32(offset + i * 4, littleEndian);
-        break;
-
-      default:
-        throw new CodecException("unreachable case: " + currNibble);
-      //System.out.println("default");
-    }
-  }
-
-  return temp;
 }
 
 /**
@@ -427,6 +382,7 @@ export function decodeSteim2(
   swapBytes: boolean,
   bias: number,
 ): Int32Array {
+  // Differences are integrated directly into the output array, frame by frame.
   if (dataView.byteLength % 64 !== 0) {
     throw new CodecException(
       "encoded data length is not multiple of 64 bytes (" +
@@ -435,46 +391,125 @@ export function decodeSteim2(
     );
   }
 
-  const buf = new ArrayBuffer(4 * numSamples);
-  const samples = new Int32Array(buf);
-  let tempSamples;
+  const samples = new Int32Array(numSamples);
   const numFrames = dataView.byteLength / 64;
   let current = 0;
-  let start;
-  let firstData;
+  let start = 0;
   let lastValue = 0;
+  let isFirstDiff = true;
+  let diff;
+  let tempInt;
+  let dnib;
+  let diffCount; // number of differences
+  let bitSize; // bit size
+  let headerSize; // number of header/unused bits at top
 
-  //System.err.println("DEBUG: number of samples: " + numSamples + ", number of frames: " + numFrames + ", byte array size: " + b.length);
-  for (let i = 0; i < numFrames; i++) {
-    tempSamples = extractSteim2Samples(dataView, i * 64, swapBytes); // returns only differences except for frame 0
-
-    firstData = 0; // d(0) is byte 0 by default
+  for (let i = 0; i < numFrames && current < numSamples; i++) {
+    const frameOffset = i * 64;
+    const nibbles = dataView.getUint32(frameOffset, swapBytes);
+    let firstWord = 1; // word 0 is the nibbles
 
     if (i === 0) {
-      // special case for first frame
-      lastValue = bias; // assign our X(-1)
-
-      // x0 and xn are in 1 and 2 spots
-      start = tempSamples[1]; // X(0) is byte 1 for frame 0
-
-      // end = tempSamples[2];    // X(n) is byte 2 for frame 0
-      firstData = 3; // d(0) is byte 3 for frame 0
-
-      // if bias was zero, then we want the first sample to be X(0) constant
-      if (bias === 0) lastValue = start - tempSamples[3]; // X(-1) = X(0) - d(0)
+      // special case for first frame, X(0) is word 1, X(n) is word 2
+      start = dataView.getInt32(frameOffset + 4, swapBytes);
+      firstWord = 3;
     }
 
-    //System.err.print("DEBUG: ");
-    for (
-      let j = firstData;
-      j < tempSamples.length && current < numSamples;
-      j++
-    ) {
-      samples[current] = lastValue + tempSamples[j]; // X(n) = X(n-1) + d(n)
+    for (let w = firstWord; w < 16 && current < numSamples; w++) {
+      const wordOffset = frameOffset + w * 4;
+      const currNibble = (nibbles >> (30 - w * 2)) & 0x03;
 
-      lastValue = samples[current];
-      current++;
-    } //System.err.println("DEBUG: end of frame " + i);
+      if (currNibble === 0) {
+        // header info, no differences
+        continue;
+      }
+
+      if (currNibble === 1) {
+        // 4 one byte differences
+        for (let n = 0; n < 4 && current < numSamples; n++) {
+          diff = dataView.getInt8(wordOffset + n);
+          if (isFirstDiff) {
+            lastValue = bias; // assign our X(-1)
+            // if bias was zero, then we want the first sample to be X(0) constant
+            if (bias === 0) lastValue = start - diff; // X(-1) = X(0) - d(0)
+            isFirstDiff = false;
+          }
+          lastValue = (lastValue + diff) | 0; // X(n) = X(n-1) + d(n)
+          samples[current++] = lastValue;
+        }
+        continue;
+      }
+
+      tempInt = dataView.getUint32(wordOffset, swapBytes);
+      dnib = (tempInt >> 30) & 0x03;
+      headerSize = 2;
+
+      if (currNibble === 2) {
+        switch (dnib) {
+          case 1:
+            // 2,1 means 1 thirty bit difference
+            diffCount = 1;
+            bitSize = 30;
+            break;
+
+          case 2:
+            // 2,2 means 2 fifteen bit differences
+            diffCount = 2;
+            bitSize = 15;
+            break;
+
+          case 3:
+            // 2,3 means 3 ten bit differences
+            diffCount = 3;
+            bitSize = 10;
+            break;
+
+          default:
+            throw new CodecException(
+              `Unknown case currNibble=${currNibble} dnib=${dnib} for chunk ${w} offset ${frameOffset}, nibbles: ${nibbles}`,
+            );
+        }
+      } else {
+        switch (dnib) {
+          case 0:
+            // 3,0 means 5 six bit differences
+            diffCount = 5;
+            bitSize = 6;
+            break;
+
+          case 1:
+            // 3,1 means 6 five bit differences
+            diffCount = 6;
+            bitSize = 5;
+            break;
+
+          case 2:
+            // 3,2 means 7 four bit differences, with 2 unused bits
+            headerSize = 4;
+            diffCount = 7;
+            bitSize = 4;
+            break;
+
+          default:
+            throw new CodecException(
+              `Unknown case currNibble=${currNibble} dnib=${dnib} for chunk ${w} offset ${frameOffset}, nibbles: ${nibbles}`,
+            );
+        }
+      }
+
+      for (let d = 0; d < diffCount && current < numSamples; d++) {
+        // shift left to drop higher bits, then arithmetic shift right to sign extend
+        diff = (tempInt << (headerSize + d * bitSize)) >> (32 - bitSize);
+        if (isFirstDiff) {
+          lastValue = bias; // assign our X(-1)
+          // if bias was zero, then we want the first sample to be X(0) constant
+          if (bias === 0) lastValue = start - diff; // X(-1) = X(0) - d(0)
+          isFirstDiff = false;
+        }
+        lastValue = (lastValue + diff) | 0; // X(n) = X(n-1) + d(n)
+        samples[current++] = lastValue;
+      }
+    }
   }
 
   // end for each frame...
@@ -492,151 +527,4 @@ export function decodeSteim2(
   //    throw new SteimException("Last sample decompressed doesn't match value x(n) value in Steim2 record: "+samples[numSamples-1]+" !== "+end);
   //}
   return samples;
-}
-
-/**
- * Extracts differences from the next 64 byte frame of the given compressed
- * byte array (starting at offset) and returns those differences in an int
- * array.
- * An offset of 0 means that we are at the first frame, so include the header
- * bytes in the returned int array...else, do not include the header bytes
- * in the returned array.
- *
- * @param dataView byte array of compressed data differences
- * @param offset index to begin reading compressed bytes for decoding
- * @param swapBytes reverse the endian-ness of the compressed bytes being read
- * @returns integer array of difference (and constant) values
- */
-function extractSteim2Samples(
-  dataView: DataView,
-  offset: number,
-  swapBytes: boolean,
-): Int32Array {
-  /* get nibbles */
-  const nibbles = dataView.getUint32(offset, swapBytes);
-  let currNibble;
-  let dnib;
-  const temp = new Int32Array(106); //max 106 = 7 samples * 15 long words + 1 nibble int
-
-  let tempInt;
-  let currNum = 0;
-  let diffCount; // number of differences
-
-  let bitSize; // bit size
-
-  let headerSize; // number of header/unused bits at top
-
-  for (let i = 0; i < 16; i++) {
-    currNibble = (nibbles >> (30 - i * 2)) & 0x03;
-
-    switch (currNibble) {
-      case 0:
-        // "0 means header info"
-        // only include header info if offset is 0
-        if (offset === 0) {
-          temp[currNum++] = dataView.getInt32(offset + i * 4, swapBytes);
-        }
-
-        break;
-
-      case 1:
-        //  "1 means 4 one byte differences " +currNum+" "+dataView.getInt8(offset+(i*4))+" "+dataView.getInt8(offset+(i*4)+1)+" "+dataView.getInt8(offset+(i*4)+2)+" "+dataView.getInt8(offset+(i*4)+3)
-        temp[currNum++] = dataView.getInt8(offset + i * 4);
-        temp[currNum++] = dataView.getInt8(offset + i * 4 + 1);
-        temp[currNum++] = dataView.getInt8(offset + i * 4 + 2);
-        temp[currNum++] = dataView.getInt8(offset + i * 4 + 3);
-        break;
-
-      case 2:
-        tempInt = dataView.getUint32(offset + i * 4, swapBytes);
-        dnib = (tempInt >> 30) & 0x03;
-
-        switch (dnib) {
-          case 1:
-            // "2,1 means 1 thirty bit difference"
-            temp[currNum++] = (tempInt << 2) >> 2;
-            break;
-
-          case 2:
-            // "2,2 means 2 fifteen bit differences"
-            temp[currNum++] = (tempInt << 2) >> 17; // d0
-
-            temp[currNum++] = (tempInt << 17) >> 17; // d1
-
-            break;
-
-          case 3:
-            //  "2,3 means 3 ten bit differences"
-            temp[currNum++] = (tempInt << 2) >> 22; // d0
-
-            temp[currNum++] = (tempInt << 12) >> 22; // d1
-
-            temp[currNum++] = (tempInt << 22) >> 22; // d2
-
-            break;
-
-          default:
-            throw new CodecException(
-              `Unknown case currNibble=${currNibble} dnib=${dnib} for chunk ${i} offset ${offset}, nibbles: ${nibbles}`,
-            );
-        }
-
-        break;
-
-      case 3:
-        tempInt = dataView.getUint32(offset + i * 4, swapBytes);
-        dnib = (tempInt >> 30) & 0x03;
-        // for case 3, we are going to use a for-loop formulation that
-        // accomplishes the same thing as case 2, just less verbose.
-        // diffCount=0; // number of differences
-
-        //bitSize=0; // bit size
-
-        //headerSize=0; // number of header/unused bits at top
-
-        switch (dnib) {
-          case 0:
-            //System.out.println("3,0 means 5 six bit differences");
-            headerSize = 2;
-            diffCount = 5;
-            bitSize = 6;
-            break;
-
-          case 1:
-            //System.out.println("3,1 means 6 five bit differences");
-            headerSize = 2;
-            diffCount = 6;
-            bitSize = 5;
-            break;
-
-          case 2:
-            //System.out.println("3,2 means 7 four bit differences, with 2 unused bits");
-            headerSize = 4;
-            diffCount = 7;
-            bitSize = 4;
-            break;
-
-          default:
-            throw new CodecException(
-              `Unknown case currNibble=${currNibble} dnib=${dnib} for chunk ${i} offset ${offset}, nibbles: ${nibbles}`,
-            );
-        }
-
-        if (diffCount > 0) {
-          for (let d = 0; d < diffCount; d++) {
-            // for-loop formulation
-            temp[currNum++] =
-              (tempInt << (headerSize + d * bitSize)) >>
-              ((diffCount - 1) * bitSize + headerSize);
-          }
-        }
-
-        break;
-
-      default:
-        throw new CodecException(`Unknown case currNibble=${currNibble}`);
-    }
-  }
-
-  return temp.slice(0, currNum);
 }

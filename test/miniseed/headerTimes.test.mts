@@ -3,6 +3,7 @@ import {describe, expect, test} from 'vitest';
 
 import * as miniseed from "../../src/miniseed.mjs";
 import  {Duration} from "luxon";
+import fs from "fs";
 
 
 test("time of sample", () => {
@@ -104,4 +105,37 @@ test("timecorrBTimeMicro", () => {
   expect(corrBtime.microsecond).toEqual(btime.microsecond);
   const dt = btime.toDateTime();
   expect(dt.toISO()).toEqual("2020-04-09T00:00:00.000Z");
+});
+
+test("lazy header times match eager calculation", () => {
+  const mseedData = fs.readFileSync('test/miniseed/CO_JSC.mseed');
+  // first record has blockette 1001 with nonzero microseconds
+  const recBytes = new Uint8Array(mseedData.buffer.slice(mseedData.byteOffset, mseedData.byteOffset + 512));
+  const recView = new DataView(recBytes.buffer);
+  // [activity flags, time correction in tenth milli, expect correction applied]
+  const cases: Array<[number, number, boolean]> = [
+    [0, 0, false],
+    [0, 12345, true],
+    [2, 12345, false],
+  ];
+  for (const [actFlags, timeCorr, applied] of cases) {
+    recView.setUint8(36, actFlags);
+    recView.setInt32(40, timeCorr, false);
+    const dh = miniseed.parseSingleDataRecordHeader(recView);
+    expect(dh.startBTime.microsecond).not.toEqual(0);
+    const corrBTime = applied ? dh.startBTime.applyTimeCorrection(timeCorr) : dh.startBTime;
+    const expectStart = corrBTime.toDateTime();
+    const expectEnd = expectStart.plus(Duration.fromMillis(1000*(dh.numSamples-1)/dh.sampleRate));
+    expect(dh.startTime.toMillis()).toEqual(expectStart.toMillis());
+    expect(dh.endTime.toMillis()).toEqual(expectEnd.toMillis());
+  }
+});
+
+test("setting start time resets end time", () => {
+  const dh = new miniseed.DataHeader();
+  dh.sampleRate = 1;
+  dh.numSamples = 10;
+  const firstEnd = dh.endTime;
+  dh.startTime = dh.startTime.plus(Duration.fromMillis(1000));
+  expect(dh.endTime.toMillis()).toEqual(firstEnd.toMillis()+1000);
 });

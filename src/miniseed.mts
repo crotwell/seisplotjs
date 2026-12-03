@@ -146,13 +146,7 @@ export function parseSingleDataRecordHeader(dataView: DataView): DataHeader {
       out.sampleRate = blockette.sampleRate;
     }
   }
-  let corrBtime = out.startBTime;
-  if ((out.activityFlags & 2) === 0) {
-    // time correction not yet applied
-    corrBtime = corrBtime.applyTimeCorrection(out.timeCorrection);
-  }
-  out.startTime = corrBtime.toDateTime();
-  out.endTime = out.timeOfSample(out.numSamples - 1);
+  // startTime and endTime are calculated lazily on first access
   return out;
 }
 
@@ -296,8 +290,8 @@ export class DataHeader {
   blocketteOffset: number;
   recordSize: number;
   blocketteList: Array<Blockette>;
-  startTime: DateTime;
-  endTime: DateTime;
+  _startTime: DateTime | null;
+  _endTime: DateTime | null;
 
   constructor() {
     this.seq = "      ";
@@ -325,8 +319,56 @@ export class DataHeader {
     this.encoding = 0;
     this.littleEndian = false;
     this.sampleRate = 0;
-    this.startTime = this.startBTime.toDateTime();
-    this.endTime = this.startTime;
+    this._startTime = null;
+    this._endTime = null;
+  }
+
+  /**
+   * Start time of the record, with the time correction applied if the
+   * activity flags indicate it has not already been applied. Calculated
+   * from startBTime on first access, as creating a DateTime is slow.
+   *
+   * @returns start time as DateTime
+   */
+  get startTime(): DateTime {
+    if (this._startTime === null) {
+      let corrBtime = this.startBTime;
+      if ((this.activityFlags & 2) === 0 && this.timeCorrection !== 0) {
+        // time correction not yet applied
+        corrBtime = corrBtime.applyTimeCorrection(this.timeCorrection);
+      }
+      this._startTime = corrBtime.toDateTime();
+    }
+    return this._startTime;
+  }
+
+  /**
+   * Sets the start time, also clears the end time so it will be
+   * recalculated from the new start time.
+   *
+   * @param d new start time
+   */
+  set startTime(d: DateTime) {
+    this._startTime = d;
+    this._endTime = null;
+  }
+
+  /**
+   * Time of the last sample in the record, calculated on first access.
+   *
+   * @returns end time as DateTime
+   */
+  get endTime(): DateTime {
+    if (this._endTime === null) {
+      // sampleRate is zero only for an unparsed default header
+      this._endTime = this.sampleRate === 0 ? this.startTime :
+        this.timeOfSample(this.numSamples - 1);
+    }
+    return this._endTime;
+  }
+
+  set endTime(d: DateTime) {
+    this._endTime = d;
   }
 
   toString(): string {
