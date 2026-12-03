@@ -129,7 +129,7 @@
     "@typescript-eslint/eslint-plugin": "^8.0.1",
     "@typescript-eslint/parser": "^8.0.1",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "@vitest/coverage-v8": "^4.1.11",
+    "@vitest/coverage-v8": "^4.1.12",
     "canvas": "^3.2.3",
     "cross-fetch": "^4.1.0",
     "documentation": "^14.0.3",
@@ -140,13 +140,13 @@
     "eslint-plugin-node": "^11.1.0",
     "genversion": "^3.2.0",
     "jest-extended": "^7.0.0",
-    "jsdom": "^30.0.1",
+    "jsdom": "^31.0.1",
     "prismjs": "^1.30.0",
     "resize-observer-polyfill": "^1.5.1",
     "rimraf": "^6.1.3",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.61.0",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   },
   "allowScripts": {
     "esbuild@0.28.2": true,
