@@ -12,7 +12,6 @@
     "rootDir": "./src",
     "outDir": "dist",
     "esModuleInterop": true,
-
     "types": ["jest", "jest-extended"]
   },
   "include": ["./src"]

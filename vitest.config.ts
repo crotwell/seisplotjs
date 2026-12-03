@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     environment: "jsdom",
-    setupFiles: ['./test_setup.js'],
+    setupFiles: ['./test_setup.ts'],
     tags: [
       {
         name: 'remotes',
