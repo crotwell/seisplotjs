@@ -277,7 +277,6 @@ test("ms2convert", () => {
   dh.sampleRate = 1;
   dh.numSamples = 100;
   dh.encoding = seedcodec.INTEGER;
-  dh.endTime = dh.timeOfSample(dh.numSamples-1);
   dh.activityFlags = 1;
   dh.dataQualityFlags = 128;
   dh.ioClockFlags = 32;

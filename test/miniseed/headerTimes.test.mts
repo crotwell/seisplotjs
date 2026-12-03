@@ -17,14 +17,12 @@ test("contig", () => {
   const dhFirst = new miniseed.DataHeader();
   dhFirst.sampleRate = 1;
   dhFirst.numSamples = 100;
-  dhFirst.endTime = dhFirst.timeOfSample(dhFirst.numSamples-1);
   const fakeData = new DataView(new ArrayBuffer(4*dhFirst.numSamples));
   const drFirst = new miniseed.DataRecord(dhFirst, fakeData);
   const dhSecond = new miniseed.DataHeader();
   dhSecond.sampleRate = 1;
   dhSecond.numSamples = 100;
   dhSecond.startTime = dhFirst.startTime.plus(Duration.fromMillis(1000*dhFirst.numSamples));//seconds
-  dhSecond.endTime = dhSecond.timeOfSample(dhSecond.numSamples-1);
   const drSecond = new miniseed.DataRecord(dhSecond, fakeData);
   expect(dhFirst.timeOfSample(dhFirst.numSamples)).toEqual(dhSecond.startTime);
   expect(miniseed.areContiguous(drFirst, drSecond)).toBe(true);
@@ -50,7 +48,6 @@ test("timecorr", () => {
   dhFirst.startBTime = btime;
   dhFirst.sampleRate = 1;
   dhFirst.numSamples = 100;
-  dhFirst.endTime = dhFirst.timeOfSample(dhFirst.numSamples-1);
   dhFirst.activityFlags = 2;
   dhFirst.timeCorrection = 10*1000; // one sec, tenth milli
   const dt = btime.toDateTime();

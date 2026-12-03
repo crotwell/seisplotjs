@@ -331,7 +331,7 @@ export class DataHeader {
    * @returns start time as DateTime
    */
   get startTime(): DateTime {
-    if (this._startTime === null) {
+    if (this._startTime == null) {
       let corrBtime = this.startBTime;
       if ((this.activityFlags & 2) === 0 && this.timeCorrection !== 0) {
         // time correction not yet applied
@@ -359,16 +359,12 @@ export class DataHeader {
    * @returns end time as DateTime
    */
   get endTime(): DateTime {
-    if (this._endTime === null) {
+    if (this._endTime == null) {
       // sampleRate is zero only for an unparsed default header
       this._endTime = this.sampleRate === 0 ? this.startTime :
         this.timeOfSample(this.numSamples - 1);
     }
     return this._endTime;
-  }
-
-  set endTime(d: DateTime) {
-    this._endTime = d;
   }
 
   toString(): string {
