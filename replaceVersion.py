@@ -8,14 +8,15 @@ with Path("package.json").open() as infile:
     npmPackage = json.load(infile)
 
 
+# this will be updated to current version via npm run version
 old="3.3.1-SNAPSHOT"
 ver=npmPackage["version"]
 print(f"Update {old} to {ver}")
 
 replaceItems = {
   f"seisplotjs_{old}_standalone.mjs": f"seisplotjs_{ver}_standalone.mjs",
-  "seisplotjs 3.2": f"seisplotjs 3.2",
-  "Seisplotjs 3.2": f"Seisplotjs 3.2",
+  "seisplotjs 3.2": f"seisplotjs 3.3",
+  "Seisplotjs 3.2": f"Seisplotjs 3.3",
   old: ver,
 }
 
