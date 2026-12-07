@@ -356,10 +356,10 @@ export class QuakeTable extends HTMLElement implements IQuakeTable {
    * https://moment.github.io/luxon/api-docs/index.html#datetimetolocalestring
    * @return time as a string
    */
-  get timeFormat(): any|undefined {
+  get timeFormat(): any {
     return this._timeFormat;
   }
-  set timeFormat(timeFormat: any|undefined) {
+  set timeFormat(timeFormat: any) {
     this._timeFormat = timeFormat;
     this.draw();
   }
@@ -515,7 +515,7 @@ export class QuakeTable extends HTMLElement implements IQuakeTable {
       return `unknown: ${String(h)}`;
     }
   }
-  sort(h: string, _headerCell: HTMLTableCellElement) {
+  sort(h: string|QUAKE_COLUMN, _headerCell: HTMLTableCellElement) {
     const table = this.shadowRoot?.querySelector("table") as HTMLTableElement;
     const tbody = table.querySelector("tbody");
     if (tbody) {
@@ -828,7 +828,7 @@ export class ChannelTable extends HTMLElement implements IChannelTable {
       return `unknown: ${String(h)}`;
     }
   }
-  sort(h: string, _headerCell: HTMLTableCellElement) {
+  sort(h: string|CHANNEL_COLUMN, _headerCell: HTMLTableCellElement) {
     const table = this.shadowRoot?.querySelector("table") as HTMLTableElement;
     const tbody = table.querySelector("tbody");
     if (tbody) {
@@ -1143,7 +1143,7 @@ export class StationTable extends HTMLElement implements IStationTable {
       return `unknown: ${String(h)}`;
     }
   }
-  sort(h: string, _headerCell: HTMLTableCellElement) {
+  sort(h: string|STATION_COLUMN, _headerCell: HTMLTableCellElement) {
     const table = this.shadowRoot?.querySelector("table") as HTMLTableElement;
     const tbody = table.querySelector("tbody");
     if (tbody) {
