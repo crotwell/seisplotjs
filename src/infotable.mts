@@ -1423,7 +1423,7 @@ export class SeismogramTable extends HTMLElement {
   }
   static getSeismogramValue(
     q: SeismogramDisplayData,
-    h: string,
+    h: string|SEISMOGRAM_COLUMN,
   ): string {
     if (h === SEISMOGRAM_COLUMN.START) {
       return stringify(q.start.toISO());
@@ -1451,7 +1451,7 @@ export class SeismogramTable extends HTMLElement {
       return `unknown: ${String(h)}`;
     }
   }
-  sort(h: string, _headerCell: HTMLTableCellElement) {
+  sort(h: string|SEISMOGRAM_COLUMN, _headerCell: HTMLTableCellElement) {
     const table = this.shadowRoot?.querySelector("table") as HTMLTableElement;
     const tbody = table.querySelector("tbody");
     if (tbody) {
