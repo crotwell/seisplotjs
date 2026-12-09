@@ -150,7 +150,7 @@
   },
   "allowScripts": {
     "esbuild@0.28.2": true,
-    "canvas@3.2.3": true,
-    "fsevents@2.3.3": true
+    "fsevents@2.3.3": true,
+    "canvas@3.2.4": true
   }
 }
