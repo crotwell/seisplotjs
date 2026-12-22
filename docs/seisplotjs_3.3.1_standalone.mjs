@@ -43391,7 +43391,7 @@ __export(util_exports, {
 });
 
 // src/version.mts
-var version = "3.3.0";
+var version = "3.3.1";
 
 // src/util.mts
 var XML_MIME = "application/xml";
@@ -43608,6 +43608,15 @@ function stringify(value2) {
     return "undefined";
   } else if (typeof value2 === "function") {
     return "function " + value2.name;
+  } else if (Array.isArray(value2)) {
+    let s3 = "[";
+    for (let index = 0; index < value2.length && index < 3; index++) {
+      s3 = `${s3}, ${value2[index]}`;
+    }
+    if (value2.length > 3) {
+      s3 = `${s3}, ...${value2.length}`;
+    }
+    return `${s3} ]`;
   } else if (typeof value2 === "object") {
     if (value2) {
       if (DateTime.isDateTime(value2)) {
@@ -43871,7 +43880,9 @@ function getFetch() {
   if (default_fetch != null) {
     return default_fetch;
   } else if (window != null) {
-    return window.fetch;
+    return (url2, init2) => {
+      return window.fetch(url2, init2);
+    };
   } else if (global != null) {
     return global.fetch;
   } else {
@@ -43883,9 +43894,6 @@ function doFetchWithTimeout(url2, fetchInit, timeoutSec2, fetcher) {
   const signal = controller.signal;
   if (!fetcher) {
     fetcher = getFetch();
-  }
-  if (!fetcher) {
-    fetcher = window.fetch;
   }
   let internalFetchInit = isDef(fetchInit) ? fetchInit : defaultFetchInitObj();
   internalFetchInit = cloneFetchInitObj(internalFetchInit);
@@ -44537,7 +44545,6 @@ var AmplitudeScalable = class {
     if (minMax) {
       this.minMax = minMax;
     } else {
-      console.warn(`AmplitudeScalable minmax missing`);
       this.minMax = new MinMaxable(0, 0);
     }
   }
@@ -44577,7 +44584,9 @@ var LinkedAmplitudeScale = class {
     this._halfWidth = 0;
     this._graphSet = /* @__PURE__ */ new Set();
     this._recalcTimeoutID = null;
-    this.linkAll(glist);
+    this.linkAll(glist).catch((m) => {
+      warn(`problem recalc linkAll: ${m}`);
+    });
   }
   get halfWidth() {
     return this._halfWidth;
@@ -44625,7 +44634,9 @@ var LinkedAmplitudeScale = class {
    * @param   graph AmplitudeScalable to link
    */
   link(graph) {
-    this.linkAll([graph]);
+    this.linkAll([graph]).catch((m) => {
+      warn(`problem recalc linkAll: ${m}`);
+    });
   }
   /**
    * Unlink Seismograph with this amplitude scale.
@@ -44683,7 +44694,7 @@ var IndividualAmplitudeScale = class extends LinkedAmplitudeScale {
   constructor(graphList) {
     super(graphList);
   }
-  notifyGraph(ampScalable, middle, halfWidth) {
+  notifyGraph(ampScalable, _middle, _halfWidth) {
     ampScalable.notifyAmplitudeChange(ampScalable.middle, ampScalable.halfWidth);
   }
 };
@@ -45128,28 +45139,61 @@ function decodeSteim1(dataView, numSamples, littleEndian, bias) {
       "encoded data length is not multiple of 64 bytes (" + dataView.byteLength + ")"
     );
   }
-  const buf = new ArrayBuffer(4 * numSamples);
-  const samples = new Int32Array(buf);
-  let tempSamples;
+  const samples = new Int32Array(numSamples);
   const numFrames = dataView.byteLength / 64;
   let current = 0;
-  let start2;
-  let firstData;
+  let start2 = 0;
   let lastValue = 0;
-  let i, j;
-  for (i = 0; i < numFrames; i++) {
-    tempSamples = extractSteim1Samples(dataView, i * 64, littleEndian);
-    firstData = 0;
+  let isFirstDiff = true;
+  let diff2;
+  for (let i = 0; i < numFrames && current < numSamples; i++) {
+    const frameOffset = i * 64;
+    const nibbles = dataView.getInt32(frameOffset, littleEndian);
+    let firstWord = 1;
     if (i === 0) {
-      lastValue = bias;
-      start2 = tempSamples[1];
-      firstData = 3;
-      if (bias === 0) lastValue = start2 - tempSamples[3];
+      start2 = dataView.getInt32(frameOffset + 4, littleEndian);
+      firstWord = 3;
     }
-    for (j = firstData; j < tempSamples.length && current < numSamples; j++) {
-      samples[current] = lastValue + tempSamples[j];
-      lastValue = samples[current];
-      current++;
+    for (let w = firstWord; w < 16 && current < numSamples; w++) {
+      const wordOffset = frameOffset + w * 4;
+      switch (nibbles >> 30 - w * 2 & 3) {
+        case 0:
+          break;
+        case 1:
+          for (let n2 = 0; n2 < 4 && current < numSamples; n2++) {
+            diff2 = dataView.getInt8(wordOffset + n2);
+            if (isFirstDiff) {
+              lastValue = bias;
+              if (bias === 0) lastValue = start2 - diff2;
+              isFirstDiff = false;
+            }
+            lastValue = lastValue + diff2 | 0;
+            samples[current++] = lastValue;
+          }
+          break;
+        case 2:
+          for (let n2 = 0; n2 < 4 && current < numSamples; n2 += 2) {
+            diff2 = dataView.getInt16(wordOffset + n2, littleEndian);
+            if (isFirstDiff) {
+              lastValue = bias;
+              if (bias === 0) lastValue = start2 - diff2;
+              isFirstDiff = false;
+            }
+            lastValue = lastValue + diff2 | 0;
+            samples[current++] = lastValue;
+          }
+          break;
+        case 3:
+          diff2 = dataView.getInt32(wordOffset, littleEndian);
+          if (isFirstDiff) {
+            lastValue = bias;
+            if (bias === 0) lastValue = start2 - diff2;
+            isFirstDiff = false;
+          }
+          lastValue = lastValue + diff2 | 0;
+          samples[current++] = lastValue;
+          break;
+      }
     }
   }
   if (current !== numSamples) {
@@ -45158,41 +45202,6 @@ function decodeSteim1(dataView, numSamples, littleEndian, bias) {
     );
   }
   return samples;
-}
-function extractSteim1Samples(dataView, offset2, littleEndian) {
-  const nibbles = dataView.getInt32(offset2, littleEndian);
-  let currNibble;
-  const temp = [];
-  let currNum = 0;
-  let i, n2;
-  for (i = 0; i < 16; i++) {
-    currNibble = nibbles >> 30 - i * 2 & 3;
-    switch (currNibble) {
-      case 0:
-        if (offset2 === 0) {
-          temp[currNum++] = dataView.getInt32(offset2 + i * 4, littleEndian);
-        }
-        break;
-      case 1:
-        for (n2 = 0; n2 < 4; n2++) {
-          temp[currNum] = dataView.getInt8(offset2 + i * 4 + n2);
-          currNum++;
-        }
-        break;
-      case 2:
-        for (n2 = 0; n2 < 4; n2 += 2) {
-          temp[currNum] = dataView.getInt16(offset2 + i * 4 + n2, littleEndian);
-          currNum++;
-        }
-        break;
-      case 3:
-        temp[currNum++] = dataView.getInt32(offset2 + i * 4, littleEndian);
-        break;
-      default:
-        throw new CodecException("unreachable case: " + currNibble);
-    }
-  }
-  return temp;
 }
 function decodeSteim2(dataView, numSamples, swapBytes, bias) {
   if (dataView.byteLength % 64 !== 0) {
@@ -45200,93 +45209,74 @@ function decodeSteim2(dataView, numSamples, swapBytes, bias) {
       "encoded data length is not multiple of 64 bytes (" + dataView.byteLength + ")"
     );
   }
-  const buf = new ArrayBuffer(4 * numSamples);
-  const samples = new Int32Array(buf);
-  let tempSamples;
+  const samples = new Int32Array(numSamples);
   const numFrames = dataView.byteLength / 64;
   let current = 0;
-  let start2;
-  let firstData;
+  let start2 = 0;
   let lastValue = 0;
-  for (let i = 0; i < numFrames; i++) {
-    tempSamples = extractSteim2Samples(dataView, i * 64, swapBytes);
-    firstData = 0;
-    if (i === 0) {
-      lastValue = bias;
-      start2 = tempSamples[1];
-      firstData = 3;
-      if (bias === 0) lastValue = start2 - tempSamples[3];
-    }
-    for (let j = firstData; j < tempSamples.length && current < numSamples; j++) {
-      samples[current] = lastValue + tempSamples[j];
-      lastValue = samples[current];
-      current++;
-    }
-  }
-  if (current !== numSamples) {
-    throw new CodecException(
-      "Number of samples decompressed doesn't match number in header: " + current + " !== " + numSamples
-    );
-  }
-  return samples;
-}
-function extractSteim2Samples(dataView, offset2, swapBytes) {
-  const nibbles = dataView.getUint32(offset2, swapBytes);
-  let currNibble;
-  let dnib;
-  const temp = new Int32Array(106);
+  let isFirstDiff = true;
+  let diff2;
   let tempInt;
-  let currNum = 0;
+  let dnib;
   let diffCount;
   let bitSize;
   let headerSize;
-  for (let i = 0; i < 16; i++) {
-    currNibble = nibbles >> 30 - i * 2 & 3;
-    switch (currNibble) {
-      case 0:
-        if (offset2 === 0) {
-          temp[currNum++] = dataView.getInt32(offset2 + i * 4, swapBytes);
+  for (let i = 0; i < numFrames && current < numSamples; i++) {
+    const frameOffset = i * 64;
+    const nibbles = dataView.getUint32(frameOffset, swapBytes);
+    let firstWord = 1;
+    if (i === 0) {
+      start2 = dataView.getInt32(frameOffset + 4, swapBytes);
+      firstWord = 3;
+    }
+    for (let w = firstWord; w < 16 && current < numSamples; w++) {
+      const wordOffset = frameOffset + w * 4;
+      const currNibble = nibbles >> 30 - w * 2 & 3;
+      if (currNibble === 0) {
+        continue;
+      }
+      if (currNibble === 1) {
+        for (let n2 = 0; n2 < 4 && current < numSamples; n2++) {
+          diff2 = dataView.getInt8(wordOffset + n2);
+          if (isFirstDiff) {
+            lastValue = bias;
+            if (bias === 0) lastValue = start2 - diff2;
+            isFirstDiff = false;
+          }
+          lastValue = lastValue + diff2 | 0;
+          samples[current++] = lastValue;
         }
-        break;
-      case 1:
-        temp[currNum++] = dataView.getInt8(offset2 + i * 4);
-        temp[currNum++] = dataView.getInt8(offset2 + i * 4 + 1);
-        temp[currNum++] = dataView.getInt8(offset2 + i * 4 + 2);
-        temp[currNum++] = dataView.getInt8(offset2 + i * 4 + 3);
-        break;
-      case 2:
-        tempInt = dataView.getUint32(offset2 + i * 4, swapBytes);
-        dnib = tempInt >> 30 & 3;
+        continue;
+      }
+      tempInt = dataView.getUint32(wordOffset, swapBytes);
+      dnib = tempInt >> 30 & 3;
+      headerSize = 2;
+      if (currNibble === 2) {
         switch (dnib) {
           case 1:
-            temp[currNum++] = tempInt << 2 >> 2;
+            diffCount = 1;
+            bitSize = 30;
             break;
           case 2:
-            temp[currNum++] = tempInt << 2 >> 17;
-            temp[currNum++] = tempInt << 17 >> 17;
+            diffCount = 2;
+            bitSize = 15;
             break;
           case 3:
-            temp[currNum++] = tempInt << 2 >> 22;
-            temp[currNum++] = tempInt << 12 >> 22;
-            temp[currNum++] = tempInt << 22 >> 22;
+            diffCount = 3;
+            bitSize = 10;
             break;
           default:
             throw new CodecException(
-              `Unknown case currNibble=${currNibble} dnib=${dnib} for chunk ${i} offset ${offset2}, nibbles: ${nibbles}`
+              `Unknown case currNibble=${currNibble} dnib=${dnib} for chunk ${w} offset ${frameOffset}, nibbles: ${nibbles}`
             );
         }
-        break;
-      case 3:
-        tempInt = dataView.getUint32(offset2 + i * 4, swapBytes);
-        dnib = tempInt >> 30 & 3;
+      } else {
         switch (dnib) {
           case 0:
-            headerSize = 2;
             diffCount = 5;
             bitSize = 6;
             break;
           case 1:
-            headerSize = 2;
             diffCount = 6;
             bitSize = 5;
             break;
@@ -45297,20 +45287,28 @@ function extractSteim2Samples(dataView, offset2, swapBytes) {
             break;
           default:
             throw new CodecException(
-              `Unknown case currNibble=${currNibble} dnib=${dnib} for chunk ${i} offset ${offset2}, nibbles: ${nibbles}`
+              `Unknown case currNibble=${currNibble} dnib=${dnib} for chunk ${w} offset ${frameOffset}, nibbles: ${nibbles}`
             );
         }
-        if (diffCount > 0) {
-          for (let d = 0; d < diffCount; d++) {
-            temp[currNum++] = tempInt << headerSize + d * bitSize >> (diffCount - 1) * bitSize + headerSize;
-          }
+      }
+      for (let d = 0; d < diffCount && current < numSamples; d++) {
+        diff2 = tempInt << headerSize + d * bitSize >> 32 - bitSize;
+        if (isFirstDiff) {
+          lastValue = bias;
+          if (bias === 0) lastValue = start2 - diff2;
+          isFirstDiff = false;
         }
-        break;
-      default:
-        throw new CodecException(`Unknown case currNibble=${currNibble}`);
+        lastValue = lastValue + diff2 | 0;
+        samples[current++] = lastValue;
+      }
     }
   }
-  return temp.slice(0, currNum);
+  if (current !== numSamples) {
+    throw new CodecException(
+      "Number of samples decompressed doesn't match number in header: " + current + " !== " + numSamples
+    );
+  }
+  return samples;
 }
 
 // src/seismogramsegment.mts
@@ -47016,7 +47014,7 @@ function uniqueNetworks(channelList) {
       } else if (c instanceof Channel) {
         out.add(c.station.network);
       } else {
-        throw new Error(`unknown type for uniqueNetworks: ${c}`);
+        throw new Error(`unknown type for uniqueNetworks: ${stringify(c)}`);
       }
     }
   }
@@ -47340,7 +47338,7 @@ var Quake = class _Quake extends BaseElement {
         allOrigins.push(Origin.createFromXml(originEl, allPicks));
       } catch (err) {
         const pubId = originEl.getAttribute("publicID");
-        console.warn(`Parse error for origin, skipping. Id: ${pubId}  ${err}`);
+        warn(`Parse error for origin, skipping. Id: ${pubId}  ${stringify(err)}`);
       }
     }
     const allStationMagEls = Array.from(
@@ -48409,7 +48407,7 @@ var MomentTensor = class _MomentTensor extends BaseElement {
     );
     let derivedOrigin;
     if (!isNonEmptyStringArg(derivedOriginID)) {
-      console.warn("momentTensor missing derivedOriginID");
+      warn("momentTensor missing derivedOriginID");
     } else {
       derivedOrigin = allOrigins.find(
         (o) => o.publicId === derivedOriginID
@@ -48444,9 +48442,9 @@ var MomentTensor = class _MomentTensor extends BaseElement {
       if (scalMom != null) {
         out.scalarMoment = new Quantity(scalMom);
       } else {
-        warn(`scalarMoment in momentTensor is invalid: ${_grabFirstEl2(momentTensorQML, "scalarMoment")}`);
+        warn(`scalarMoment in momentTensor is invalid: ${scalMom}`);
       }
-      warn(`scalarMoment in momentTensor is invalid: ${_grabFirstEl2(momentTensorQML, "scalarMoment")}`);
+      warn(`scalarMoment in momentTensor is invalid: ${scalMom}`);
     }
     out.tensor = _grabFirstElType(Tensor.createFromXml.bind(Tensor))(
       momentTensorQML,
@@ -50200,12 +50198,6 @@ function parseSingleDataRecordHeader(dataView) {
       out.sampleRate = blockette.sampleRate;
     }
   }
-  let corrBtime = out.startBTime;
-  if ((out.activityFlags & 2) === 0) {
-    corrBtime = corrBtime.applyTimeCorrection(out.timeCorrection);
-  }
-  out.startTime = corrBtime.toDateTime();
-  out.endTime = out.timeOfSample(out.numSamples - 1);
   return out;
 }
 function parseBlockette(dataView, offset2, length, headerByteSwap) {
@@ -50309,8 +50301,46 @@ var DataHeader = class {
     this.encoding = 0;
     this.littleEndian = false;
     this.sampleRate = 0;
-    this.startTime = this.startBTime.toDateTime();
-    this.endTime = this.startTime;
+    this._startTime = null;
+    this._endTime = null;
+  }
+  /**
+   * Start time of the record, with the time correction applied if the
+   * activity flags indicate it has not already been applied. Calculated
+   * from startBTime on first access, as creating a DateTime is slow.
+   *
+   * @returns start time as DateTime
+   */
+  get startTime() {
+    if (this._startTime == null) {
+      let corrBtime = this.startBTime;
+      if ((this.activityFlags & 2) === 0 && this.timeCorrection !== 0) {
+        corrBtime = corrBtime.applyTimeCorrection(this.timeCorrection);
+      }
+      this._startTime = corrBtime.toDateTime();
+    }
+    return this._startTime;
+  }
+  /**
+   * Sets the start time, also clears the end time so it will be
+   * recalculated from the new start time.
+   *
+   * @param d new start time
+   */
+  set startTime(d) {
+    this._startTime = d;
+    this._endTime = null;
+  }
+  /**
+   * Time of the last sample in the record, calculated on first access.
+   *
+   * @returns end time as DateTime
+   */
+  get endTime() {
+    if (this._endTime == null) {
+      this._endTime = this.sampleRate === 0 ? this.startTime : this.timeOfSample(this.numSamples - 1);
+    }
+    return this._endTime;
   }
   toString() {
     return `${this.netCode}.${this.staCode}.${this.locCode}.${this.chanCode} ${this.startTime.toISO()} ${String(this.encoding)}`;
@@ -51960,7 +51990,7 @@ var DataLinkConnection = class _DataLinkConnection {
     this._mode = "QUERY" /* Query */;
     this.packetHandler = packetHandler;
     this.errorHandler = errorHandler;
-    this.logCommandFn = (msg) => {
+    this.logCommandFn = (_msg) => {
     };
     this.closeHandler = null;
     this.serverId = null;
@@ -51986,7 +52016,7 @@ var DataLinkConnection = class _DataLinkConnection {
    */
   connect() {
     if (this.webSocket) {
-      this.webSocket.onclose = (closeEvent) => {
+      this.webSocket.onclose = (_closeEvent) => {
       };
       this.webSocket.close();
       this.webSocket = null;
@@ -52016,7 +52046,7 @@ var DataLinkConnection = class _DataLinkConnection {
     }).then((datalink) => {
       return datalink.sendId();
     }).catch((e) => {
-      console.error(e);
+      warn(e);
       if (this.webSocket && (!this.webSocket?.protocol || this.webSocket.protocol.length === 0)) {
         throw new Error(`fail to create websocket, possible due to subprotocol: sent subprotocol=${this.subprotocol} received empty`);
       }
@@ -53237,7 +53267,7 @@ var SeedlinkConnection = class {
       return sl4;
     }).catch((e) => {
       if (!this.webSocket?.protocol || this.webSocket.protocol.length === 0) {
-        throw new Error(`fail to create websocket, possible due to subprotocol: sent subprotocol=${this.subprotocol} received empty`);
+        throw new Error(`fail to create websocket, possible due to subprotocol: sent subprotocol=${stringify(this.subprotocol)} received empty`);
       }
       throw e;
     });
@@ -58600,7 +58630,6 @@ function registerHelpers() {
   import_handlebars.default.registerHelper(
     "parmoChannel",
     function(xSddDataList, ySddDataList, index) {
-      let out;
       const xcurr = xSddDataList[index];
       const ycurr = ySddDataList[index];
       if (xcurr == null || ycurr === null) {
@@ -58778,12 +58807,12 @@ var SeismographConfig = class _SeismographConfig {
       "olivedrab",
       "goldenrod",
       "firebrick",
+      "rebeccapurple",
       "darkcyan",
       "chocolate",
-      "darkmagenta",
+      "slategray",
       "mediumseagreen",
-      "rebeccapurple",
-      "sienna",
+      "saddlebrown",
       "orchid",
       "royalblue",
       "mediumturquoise",
@@ -58875,7 +58904,7 @@ var SeismographConfig = class _SeismographConfig {
       throw new Error("amp scale must be defined setting linked");
     }
     if (this._linkedAmplitudeScale) {
-      ts.linkAll(this._linkedAmplitudeScale.graphList);
+      ts.linkAll(this._linkedAmplitudeScale.graphList).catch((e) => warn(`problem in linkedAmplitudeScale: ${e}`));
     }
     this._linkedAmplitudeScale = ts;
     this._fixedAmplitudeScale = null;
@@ -63627,7 +63656,7 @@ var ScalableGraph = class extends SeisPlotElement {
     if (this.seismographConfig.linkedAmplitudeScale) {
       this.seismographConfig.linkedAmplitudeScale.link(this.amp_scalable);
     }
-    this.recheckAmpScaleDomain();
+    this.recheckAmpScaleDomain().catch((e) => warn(`problem with recheckAmpScaleDomain in ScalableGraph: ${e}`));
   }
   get seismographConfig() {
     return super.seismographConfig;
@@ -63700,7 +63729,7 @@ var ScalableGraph = class extends SeisPlotElement {
     if (this.seismographConfig.linkedAmplitudeScale) {
       if (this.amp_scalable.middle !== oldMiddle || this.amp_scalable.halfWidth !== oldHalfWidth) {
         return this.seismographConfig.linkedAmplitudeScale.recalculate().catch((m) => {
-          console.warn(`problem recalc amp scale: ${m}`);
+          warn(`problem recalc amp scale: ${m}`);
         }).then(() => {
           return this.amp_scalable;
         });
@@ -63742,7 +63771,7 @@ var ScalableGraph = class extends SeisPlotElement {
           this.amp_scalable.drawHalfWidth = minMax.halfWidth;
           this.amp_scalable.minMax = minMax;
           if (this.seismographConfig.linkedAmplitudeScale) {
-            this.seismographConfig.linkedAmplitudeScale.recalculate();
+            this.seismographConfig.linkedAmplitudeScale.recalculate().catch((e) => warn(e));
           }
         }
         const drawHalfWidth = this.amp_scalable.drawHalfWidth;
@@ -63867,8 +63896,9 @@ var SeismographTimeScalable = class extends TimeScalable {
       this.drawDuration = duration3;
       if (isDef(this.graph) && this.graph.isConnected) {
         window.requestAnimationFrame(() => {
-          this.graph.recheckAmpScaleDomain();
-          this.graph.redraw();
+          this.graph.recheckAmpScaleDomain().then(() => {
+            this.graph.redraw();
+          }).catch((e) => warn(e));
         });
       }
     }
@@ -64307,26 +64337,20 @@ var Seismograph = class _Seismograph extends ScalableGraph {
         this.seismographConfig.gridLineColor
       );
     }
-    const timeScalePromiseList = Promise.all(
-      this._seisDataList.map((sdd) => this.timeScaleForSeisDisplayData(sdd, true))
+    const timeScaleList = this._seisDataList.map((sdd) => this.timeScaleForSeisDisplayData(sdd, true));
+    const ampScaleList = this._seisDataList.map((sdd) => this.ampScaleForSeisDisplayData(sdd));
+    drawAllOnCanvas(
+      canvas,
+      this._seisDataList,
+      timeScaleList,
+      ampScaleList,
+      this._seisDataList.map(
+        (_sdd, ti) => this.seismographConfig.getColorForIndex(ti)
+      ),
+      this.seismographConfig.lineWidth * this.seismographConfig.resolutionScale,
+      this.seismographConfig.connectSegments,
+      this.minmax_sample_pixels
     );
-    const ampScalePromiseList = Promise.all(
-      this._seisDataList.map((sdd) => this.ampScaleForSeisDisplayData(sdd))
-    );
-    Promise.all([timeScalePromiseList, ampScalePromiseList]).then(([timeScaleList, ampScaleList]) => {
-      drawAllOnCanvas(
-        canvas,
-        this._seisDataList,
-        timeScaleList,
-        ampScaleList,
-        this._seisDataList.map(
-          (_sdd, ti) => this.seismographConfig.getColorForIndex(ti)
-        ),
-        this.seismographConfig.lineWidth * this.seismographConfig.resolutionScale,
-        this.seismographConfig.connectSegments,
-        this.minmax_sample_pixels
-      );
-    }).catch((err) => console.warn("problem drawing", err));
   }
   calcScaleAndZoom() {
     this.rescaleYAxis();
@@ -64541,10 +64565,9 @@ var Seismograph = class _Seismograph extends ScalableGraph {
         this.recheckAmpScaleDomain().then(() => {
           this.redoDisplayYScale();
           this.drawSeismograms();
-        });
+        }).catch((e) => warn(`problem in redrawWithXScale: ${e}`));
       }
       this.drawSeismograms();
-      const height = this.height;
       this.g.select("g.allmarkers").selectAll("g.marker").attr("transform", function(v) {
         const mh = v;
         mh.xscale = mythis.timeScaleForSeisDisplayData(mh.sdd);
@@ -64849,7 +64872,7 @@ var Seismograph = class _Seismograph extends ScalableGraph {
           this.redraw();
         }
       }
-    });
+    }).catch((e) => warn(`problem in seisDataUpdated: ${e}`));
   }
   /**
    * Finds the SeismogramDisplayData within the display containing the given
@@ -64888,7 +64911,7 @@ var Seismograph = class _Seismograph extends ScalableGraph {
         this.recheckAmpScaleDomain().then(() => {
           this.redoDisplayYScale();
           this.drawSeismograms();
-        });
+        }).catch((e) => warn(`problem trim to range: ${e}`));
       }
     }
   }
@@ -66547,7 +66570,7 @@ var ParticleMotion = class _ParticleMotion extends ScalableGraph {
       lineG.classList.add("orient" + xOrientCode + "_" + yOrientCode);
       xSegments = this.xSeisData[i].segments;
       ySegments = this.ySeisData[i].segments;
-      let timeRange = this.displayTimeRangeForSeisDisplayData(this.xSeisData[i]);
+      const timeRange = this.displayTimeRangeForSeisDisplayData(this.xSeisData[i]);
       if (timeRange != null) {
         const xAmpScale = this.xAmpScaleForSeisDisplayData(this.xSeisData[i]);
         const yAmpScale = this.ampScaleForSeisDisplayData(this.ySeisData[i]);
@@ -96454,7 +96477,7 @@ var SeedlinkConnection2 = class {
       return sl3;
     }).catch((e) => {
       if (!this.webSocket?.protocol || this.webSocket.protocol.length === 0) {
-        throw new Error(`fail to create websocket, possible due to subprotocol: sent subprotocol=${this.subprotocol} received empty`);
+        throw new Error(`fail to create websocket, possible due to subprotocol: sent subprotocol=${stringify(this.subprotocol)} received empty`);
       }
       throw e;
     });

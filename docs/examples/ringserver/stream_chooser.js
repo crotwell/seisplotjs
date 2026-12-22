@@ -1,5 +1,5 @@
 
-import * as sp from "../../seisplotjs_3.3.1-SNAPSHOT_standalone.mjs";
+import * as sp from "../../seisplotjs_3.3.1_standalone.mjs";
 
 class StreamListChooser extends HTMLElement {
   constructor() {
