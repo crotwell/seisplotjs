@@ -151,7 +151,11 @@ for path in dist/*.mjs
 do
   f=${path##*/}
   jsfile=${f%.mjs}
-  if [  "${jsfile}" == "index_node" ]  || [ "${jsfile}" == "index" ]  || [ "${jsfile}" == "seisplotjs_3.3.0-SNAPSHOT_standalone" ]; then
+  if [[ "${jsfile}" == seisplotjs_*_standalone ]]; then
+    # skip standalone file
+    continue
+  fi
+  if [  "${jsfile}" == "index_node" ]  || [ "${jsfile}" == "index" ]; then
     # skip index files
     continue
   fi
