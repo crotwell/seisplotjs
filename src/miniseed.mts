@@ -8,7 +8,7 @@ import { DateTime, Duration } from "luxon";
 import { FDSNSourceId } from "./fdsnsourceid.mjs";
 import { SeismogramSegment } from "./seismogramsegment.mjs";
 import { Seismogram } from "./seismogram.mjs";
-import { EncodedDataSegment } from "./seedcodec.mjs";
+import { EncodedDataSegment, INTEGER, FLOAT, DOUBLE } from "./seedcodec.mjs";
 import { isDef, isNonEmptyStringArg, UTC_OPTIONS } from "./util.mjs";
 export const MINISEED_MIME = "application/vnd.fdsn.mseed";
 // type codes as number (ascii)
@@ -16,6 +16,128 @@ export const R_TYPECODE: number = "R".charCodeAt(0);
 export const D_TYPECODE: number = "D".charCodeAt(0);
 export const Q_TYPECODE: number = "Q".charCodeAt(0);
 export const M_TYPECODE: number = "M".charCodeAt(0);
+
+// The fixed header and blockettes 1000 and 1001 fit in 64 bytes.
+const DATA_OFFSET = 64;
+
+/** Use a signed SEED factor/multiplier pair without rounding the sample rate. */
+function rateFactors(rate: number): [number, number] {
+  for (let denominator = 1; denominator <= 32767; denominator++) {
+    const numerator = Math.round(rate * denominator);
+    if (numerator > 32767) break;
+    if (numerator > 0 && numerator / denominator === rate) {
+      return [numerator, denominator === 1 ? 1 : -denominator];
+    }
+  }
+  throw new Error(`Unsupported miniSEED 2 sample rate: ${rate}`);
+}
+
+function seedCode(name: string, code: string | null, width: number): string {
+  const value = code ?? "";
+  if (value.length > width || !/^[!-~]*$/.test(value)) {
+    throw new Error(`Invalid miniSEED 2 ${name} code: ${value}`);
+  }
+  return value.padEnd(width);
+}
+
+/**
+ * Write a seismogram as fixed-length, big-endian miniSEED 2 data records.
+ * Each segment starts a new record. Samples are stored uncompressed as
+ * Int32, Float32 or Float64. Record times are derived from the segment's
+ * Luxon start time, so this does not restore sub-millisecond source times
+ * or preserve flags and other metadata from the original records.
+ *
+ * @param seis waveform with SEED-compatible channel codes and a sample rate
+ *   representable as a ratio of positive signed 16-bit integers
+ * @param recordSize bytes per record, a power of two from 256 through 65536
+ * @returns bytes ready to write to a file or Blob
+ */
+export function toMSeed2(seis: Seismogram, recordSize = 4096): ArrayBuffer {
+  const exponent = Math.log2(recordSize);
+  if (!Number.isInteger(recordSize) || !Number.isInteger(exponent) ||
+      exponent < 8 || exponent > 16) {
+    throw new Error(`Invalid miniSEED 2 record size: ${recordSize}`);
+  }
+
+  const segments = seis.segments.map(seg => {
+    // Decoding chooses the sample type from the first encoded block.
+    if (seg.isEncoded()) {
+      const types = seg.getEncoded().map(({ compressionType: code }) =>
+        code === FLOAT || code === DOUBLE ? code : INTEGER,
+      );
+      if (new Set(types).size > 1) {
+        throw new Error("Cannot write a segment with mixed sample types");
+      }
+    }
+    // Decode a copy so writing does not consume an encoded segment.
+    const data = seg.isEncoded() ? seg.clone().y : seg.y;
+    const capacity = (recordSize - DATA_OFFSET) / data.BYTES_PER_ELEMENT;
+    const codes = seedCode("station", seg.stationCode, 5) +
+      seedCode("location", seg.locationCode, 2) +
+      seedCode("channel", seg.channelCode, 3) +
+      seedCode("network", seg.networkCode, 2);
+    return { seg, data, capacity, codes };
+  });
+  const records = segments.reduce(
+    (n, { data, capacity }) => n + Math.ceil(data.length / capacity), 0,
+  );
+  const bytes = new ArrayBuffer(records * recordSize);
+  let index = 0;
+  for (const { seg, data, capacity, codes } of segments) {
+    const [factor, multiplier] = rateFactors(seg.sampleRate);
+    const encoding = data instanceof Int32Array ? INTEGER :
+      data instanceof Float32Array ? FLOAT : DOUBLE;
+    for (let first = 0; first < data.length; first += capacity) {
+      const count = Math.min(capacity, data.length - first);
+      const view = new DataView(bytes, index * recordSize, recordSize);
+      const sequence = String(index % 999999 + 1).padStart(6, "0");
+      const text = sequence + "D " + codes;
+      for (let i = 0; i < text.length; i++) view.setUint8(i, text.charCodeAt(i));
+
+      // Round once from the segment origin. Carry whole milliseconds before
+      // writing BTIME so a carry over midnight also updates the year/day.
+      const micros = Math.round(first * 1e6 / seg.sampleRate);
+      const ticks = Math.round(micros / 100);
+      const residual = micros - ticks * 100;
+      const time = seg.startTime.toUTC().plus(Math.floor(ticks / 10));
+      if (!time.isValid || time.year < 1900 || time.year > 2055) {
+        throw new Error("Start time outside the supported miniSEED 2 year range");
+      }
+      view.setUint16(20, time.year);
+      view.setUint16(22, time.ordinal);
+      view.setUint8(24, time.hour);
+      view.setUint8(25, time.minute);
+      view.setUint8(26, time.second);
+      view.setUint16(28, time.millisecond * 10 + ticks % 10);
+      view.setUint16(30, count);
+      view.setInt16(32, factor);
+      view.setInt16(34, multiplier);
+      view.setUint8(39, residual ? 2 : 1);
+      view.setUint16(44, DATA_OFFSET);
+      view.setUint16(46, 48);
+
+      view.setUint16(48, 1000);
+      view.setUint8(52, encoding);
+      view.setUint8(53, 1); // big endian
+      view.setUint8(54, exponent);
+      if (residual) {
+        view.setUint16(50, 56);
+        view.setUint16(56, 1001);
+        view.setInt8(61, residual);
+      }
+
+      for (let i = 0; i < count; i++) {
+        const offset = DATA_OFFSET + i * data.BYTES_PER_ELEMENT;
+        const sample = data[first + i];
+        if (encoding === INTEGER) view.setInt32(offset, sample);
+        else if (encoding === FLOAT) view.setFloat32(offset, sample);
+        else view.setFloat64(offset, sample);
+      }
+      index++;
+    }
+  }
+  return bytes;
+}
 
 /**
  * parse arrayBuffer into an array of DataRecords.
