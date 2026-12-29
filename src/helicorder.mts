@@ -381,7 +381,9 @@ export class Helicorder extends SeisPlotElement implements IHelicorder {
           left: 0px;
           justify-content: space-between;
           width: 100%;
-          z-index: -1;
+          /* Keep labels above opaque card backgrounds without blocking the plot. */
+          z-index: 0;
+          pointer-events: none;
         }
         `;
       }
